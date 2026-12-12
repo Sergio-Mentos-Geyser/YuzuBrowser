@@ -3,9 +3,15 @@ name: Build Yuzu Browser Derivative Debug APK
 
 on:
   workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Issue number (optional, digits only)'
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -638,10 +644,36 @@ jobs:
             --stacktrace \
             --console=plain
 
-      - name: Upload Debug APK
+      - name: Resolve APK artifact name
+        id: apk_name
+        shell: bash
+        env:
+          ISSUE: ${{ inputs.issue_number }}
+          VARIANT: debug
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          [[ "$VARIANT" == debug || "$VARIANT" == release ]] || exit 1
+          label=no-issue
+          if [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]]; then label="issue-$ISSUE"; fi
+          echo "name=YuzuBrowser-$VARIANT-$label-run$RUN_ID-a$ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Upload APK
+        id: apk_upload
         uses: actions/upload-artifact@v4
         with:
-          name: YuzuBrowser-Debug-APK
+          name: ${{ steps.apk_name.outputs.name }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Report APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.apk_upload.outputs.artifact-id }}
+          URL: ${{ steps.apk_upload.outputs.artifact-url }}
+          NAME: ${{ steps.apk_name.outputs.name }}
+        run: |
+          expiry='未確認'
+          if utc=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq '.expires_at') && [[ -n "$utc" ]]; then
+            expiry=$(TZ=Asia/Tokyo date -d "$utc" '+%Y-%m-%d %H:%M:%S JST') || expiry='未確認'
+          fi
+          printf '[%s.zip](%s)  \nCommit: %s  \n有効期限: %s\n' "$NAME" "$URL" "$GITHUB_SHA" "$expiry" >> "$GITHUB_STEP_SUMMARY"

@@ -124,3 +124,10 @@
 - Git操作を行った場合は、ブランチ名、Commit SHA、Pull RequestまたはIssueのURLを示す。
 - Android実機で必要な確認は、操作手順と期待結果を具体的に提示する。
 - 確認できなかった内容や作業できなかった理由を隠さず記載する。
+
+## GitHub Actions の APK 成果物
+
+- ZIP 名は `<アプリ名>-<debug|release>-<issue-N|no-issue>-run<github.run_id>-a<github.run_attempt>.zip` とする。upload-artifact の name には拡張子を付けず、ZIP 内の APK 名を変えない。
+- 作業で明示された Issue 番号だけを使う。未指定・不正・一意に決まらない場合は `no-issue`。PR 番号を代用しない。
+- ビルド完了時は実際の ZIP 名、ビルド対象のコミット SHA、成果物のダウンロードリンク、有効期限 (GitHub の expires_at を日本時間に変換) を種類別に報告する。取得できない情報は推測せず未確認と記載する。未署名の場合は明記する。
+- 手動実行は `issue_number` に正の整数を入力する。
