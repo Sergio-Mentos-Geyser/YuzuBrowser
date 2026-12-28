@@ -87,3 +87,8 @@ Details are in [Contributing.md](https://github.com/hazuki0x0/YuzuBrowser/blob/d
     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     See the License for the specific language governing permissions and
     limitations under the License.
+
+## GitHub Actions APK artifacts (this fork)
+
+- 開発・検証用 ZIP 内の APK は `YuzuBrowser-issue-N.apk` または `YuzuBrowser-no-issue.apk`。debug/release は従来の ZIP 名で区別する。
+- 正式配布時の固定名は `YuzuBrowser.apk` (別途承認が必要)。Gradle の内部出力名と release の mapping.txt は変更しない。
