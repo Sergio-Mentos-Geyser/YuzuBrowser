@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+      - name: Test APK staging without building
+        run: python3 .github/scripts/test-apk-staging.py
 
       - name: Set up Java 8
         uses: actions/setup-java@v4
@@ -670,6 +672,7 @@ jobs:
             --console=plain
 
       - name: Verify signed release APK
+        id: verified_apk
         shell: bash
         run: |
           set -euo pipefail
@@ -678,6 +681,7 @@ jobs:
           "$ANDROID_HOME/build-tools/30.0.3/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/30.0.3/aapt" dump badging "$APK" | grep -F "package: name='io.github.yuzubrowser.fork'"
           test -s app/build/outputs/mapping/release/mapping.txt
+          printf 'filename=%s\n' "${APK##*/}" >> "$GITHUB_OUTPUT"
           echo "Release APK signature, package name, and mapping file verified."
 
       - name: Resolve APK artifact name
@@ -692,13 +696,66 @@ jobs:
           [[ "$VARIANT" == debug || "$VARIANT" == release ]] || exit 1
           label=no-issue
           if [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]]; then label="issue-$ISSUE"; fi
+          echo "label=$label" >> "$GITHUB_OUTPUT"
           echo "name=YuzuBrowser-$VARIANT-$label-run$RUN_ID-a$ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Stage and verify named APK
+        id: staged_apk
+        shell: bash
+        env:
+          APP_NAME: YuzuBrowser
+          APK_KIND: signed
+          APK_PURPOSE: verification
+          ISSUE_LABEL: ${{ steps.apk_name.outputs.label }}
+          APK_DIR: app/build/outputs/apk/release
+          APK_EXPECTED: ${{ steps.verified_apk.outputs.filename }}
+        run: |
+          # APK-STAGING-BEGIN
+          set -euo pipefail
+          # Accept only a normalized issue label and an explicit source kind.
+          [[ "$APP_NAME" =~ ^[A-Za-z][A-Za-z0-9]*$ ]]
+          [[ "$ISSUE_LABEL" == no-issue || "$ISSUE_LABEL" =~ ^issue-[1-9][0-9]*$ ]]
+          case "$APK_KIND" in
+            debug|signed|unsigned) ;;
+            *) exit 1 ;;
+          esac
+          # Verification artifacts always carry the issue label. The fixed name is
+          # reserved for a separately authorized formal distribution of a signed APK.
+          case "$APK_PURPOSE" in
+            verification)
+              suffix=""
+              if [[ "$APK_KIND" == unsigned ]]; then suffix="-unsigned"; fi
+              filename="$APP_NAME$suffix-$ISSUE_LABEL.apk"
+              ;;
+            distribution)
+              [[ "$APK_KIND" == signed ]]
+              filename="$APP_NAME.apk"
+              ;;
+            *) exit 1 ;;
+          esac
+          # Select exactly one non-empty APK; never upload a wildcard or sibling file.
+          shopt -s nullglob
+          candidates=("$APK_DIR"/*.apk)
+          [[ ${#candidates[@]} == 1 ]] || { echo "::error::Expected exactly one APK in the build output."; exit 1; }
+          source="${candidates[0]}"
+          [[ -f "$source" && ! -L "$source" && -s "$source" ]] || { echo "::error::APK is empty, missing or a symbolic link."; exit 1; }
+          [[ "$APK_EXPECTED" == '*' || "${source##*/}" == "$APK_EXPECTED" ]] || { echo "::error::APK filename differs from the expected build output."; exit 1; }
+          # Copy byte-for-byte after the existing build/signing checks, outside the
+          # Gradle output directory. Do not access signing secrets here.
+          stage_dir=$(mktemp -d "$RUNNER_TEMP/apk-staging.XXXXXXXX")
+          target="$stage_dir/$filename"
+          cp -- "$source" "$target"
+          before=$(sha256sum < "$source")
+          after=$(sha256sum < "$target")
+          [[ "$before" == "$after" && "${target##*/}" == "$filename" ]] || { echo "::error::APK staging integrity check failed."; exit 1; }
+          printf 'path=%s\n' "$target" >> "$GITHUB_OUTPUT"
+          printf 'APK: %s\nSHA-256: %s\n' "$filename" "${after%% *}" >> "$GITHUB_STEP_SUMMARY"
+          # APK-STAGING-END
       - name: Upload APK
         id: apk_upload
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.apk_name.outputs.name }}
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ steps.staged_apk.outputs.path }}
           if-no-files-found: error
           retention-days: 90
       - name: Report APK download
